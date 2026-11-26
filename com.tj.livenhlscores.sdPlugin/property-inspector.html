@@ -244,7 +244,7 @@
 <div class="field">
     <label for="searchBox">Search — any team, any league</label>
     <div class="search-wrap">
-        <input type="text" id="searchBox" placeholder="e.g. Bruins, BOS, Charlotte, Everblades, Frost…" autocomplete="off"/>
+        <input type="text" id="searchBox" placeholder="e.g. Bruins, Charlotte, Frost, Minnesota…" autocomplete="off"/>
         <div class="autocomplete-list" id="autocompleteList"></div>
     </div>
 </div>
@@ -259,11 +259,15 @@
         <option value="ahl">AHL</option>
         <option value="echl">ECHL</option>
         <option value="pwhl">PWHL</option>
+        <optgroup label="College">
+            <option value="ncaam">Men's college (D-I)</option>
+            <option value="ncaaw">Women's college (D-I)</option>
+        </optgroup>
     </select>
 </div>
 
 <div class="field">
-    <label for="divSelect">Division</label>
+    <label for="divSelect" id="divLabel">Division</label>
     <select id="divSelect">
         <option value="">All Divisions</option>
     </select>
@@ -318,7 +322,7 @@
 </div>
 
 <div class="info-box">
-    Refreshes every <strong>30 seconds</strong>. Covers the NHL, AHL, ECHL and PWHL.
+    Refreshes every <strong>30 seconds</strong>. Covers the NHL, AHL, ECHL, PWHL and Division I men's and women's college hockey.
 </div>
 
 <script>
@@ -450,7 +454,13 @@
         { value: "12", abbr: "VGS", name: "Vegas Vanguards",      league: "pwhl", division: "West" },
     ];
 
-    var LEAGUE_LABEL = { nhl: "NHL", ahl: "AHL", echl: "ECHL", pwhl: "PWHL" };
+    var LEAGUE_LABEL = { nhl: "NHL", ahl: "AHL", echl: "ECHL", pwhl: "PWHL", ncaam: "NCAA M", ncaaw: "NCAA W" };
+    // College teams have no static list: they arrive from plugin.js (ESPN
+    // standings) a moment after the panel opens. ESPN doesn't group the women's
+    // teams by conference, so that league is one A-to-Z list.
+    var COLLEGE   = { ncaam: true, ncaaw: true };
+    var NO_GROUPS = { ncaaw: true };
+    var SEARCH_MAX = 8;
 
     // Preferred display order for known divisions. This is only for sorting —
     // the actual team/division data below (and anything merged in later from
@@ -575,7 +585,7 @@
         // rather than relying on TEAMS order, since mergeLiveTeams() moves any
         // league that refreshed to the end of the array (e.g. if only the NHL
         // list loads, "Bruins" would otherwise put Providence ahead of Boston).
-        var LEAGUE_RANK = { nhl: 0, ahl: 1, echl: 2, pwhl: 3 };
+        var LEAGUE_RANK = { nhl: 0, ahl: 1, echl: 2, pwhl: 3, ncaam: 4, ncaaw: 5 };
         direct = direct
             .map(function(t, i) { return { t: t, i: i, s: matchScore(t) }; })
             .sort(function(a, b) { return (b.s - a.s) || (LEAGUE_RANK[a.t.league] - LEAGUE_RANK[b.t.league]) || (a.i - b.i); })
@@ -599,7 +609,8 @@
             }
         });
 
-        return results;
+        // With 100+ college teams a short query can match many; keep the list short.
+        return results.slice(0, SEARCH_MAX);
     }
 
     function showAutocomplete() {
@@ -675,9 +686,14 @@
     function renderDivisionSelect() {
         var league  = document.getElementById('leagueSelect').value;
         var divSel  = document.getElementById('divSelect');
-        var divs    = getDivisionsForLeague(league);
+        var divs    = NO_GROUPS[league] ? [] : getDivisionsForLeague(league);
+        var count   = TEAMS.filter(function(t) { return t.league === league; }).length;
 
-        divSel.innerHTML = '<option value="">All Divisions</option>';
+        document.getElementById('divLabel').textContent = COLLEGE[league] ? 'Conference' : 'Division';
+        divSel.innerHTML = '<option value="">' +
+            (NO_GROUPS[league] ? 'All teams' + (count ? ' (' + count + ')' : '')
+             : COLLEGE[league] ? 'All Conferences' + (count ? ' (' + count + ' teams)' : '')
+             : 'All Divisions') + '</option>';
         divs.forEach(function(d) {
             var opt = document.createElement('option');
             opt.value = d;
@@ -694,8 +710,9 @@
         var filtered = TEAMS.filter(function(t) {
             return t.league === league && (!div || t.division === div);
         });
+        if (COLLEGE[league]) filtered.sort(function(a, b) { return a.name.localeCompare(b.name); });
 
-        teamSel.innerHTML = '<option value="">— Select a team —</option>';
+        teamSel.innerHTML = '<option value="">' + (COLLEGE[league] && !filtered.length ? 'Loading teams…' : '— Select a team —') + '</option>';
         filtered.forEach(function(t) {
             var opt = document.createElement('option');
             opt.value = t.value;
@@ -737,7 +754,9 @@
         nhl:  'NHL.com Gamecenter (free)',
         ahl:  'AHL Game Report (free)',
         echl: 'ECHL Game Report (free)',
-        pwhl: 'PWHL Game Center (free)'
+        pwhl: 'PWHL Game Center (free)',
+        ncaam: 'ESPN Gamecast (free)',
+        ncaaw: 'ESPN Gamecast (free)'
     };
     function updateGamecenterLabel(league) {
         document.getElementById('gamecenterOption').textContent = GAMECENTER_LABEL[league] || GAMECENTER_LABEL.nhl;
@@ -765,7 +784,17 @@
     function syncTeamUI() {
         if (!savedTeamId) return;
         var team = TEAMS.find(function(t) { return t.value === savedTeamId && t.league === savedLeague; });
-        if (!team) return;
+        if (!team) {
+            // College list not loaded yet: show what was saved until it arrives.
+            if (savedTeamName) {
+                document.getElementById('leagueSelect').value = savedLeague;
+                renderDivisionSelect();
+                renderTeamSelect();   // "Loading teams…" until the list arrives
+                searchBox.value = savedTeamName;
+                showSelectedTeamBanner(savedTeamName, savedLeague);
+            }
+            return;
+        }
         searchBox.value = team.name;
         document.getElementById('leagueSelect').value = team.league;
         renderDivisionSelect();
@@ -882,7 +911,7 @@
     // list on request and pushes it back here — this replaces the entries for
     // any league that responded, leaving the others on the static fallback.
     function mergeLiveTeams(liveTeams) {
-        var leagues = ['nhl', 'ahl', 'echl', 'pwhl'];
+        var leagues = ['nhl', 'ahl', 'echl', 'pwhl', 'ncaam', 'ncaaw'];
         var updated = [];
         leagues.forEach(function(league) {
             if (!liveTeams[league] || !liveTeams[league].length) return;

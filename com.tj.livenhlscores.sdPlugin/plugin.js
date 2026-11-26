@@ -285,6 +285,10 @@ function scheduleFallbackUrl(league, teamId) {
     if (league === 'ahl')  return 'https://theahl.com/stats/schedule';
     if (league === 'echl') return 'https://echl.com/schedule';
     if (league === 'pwhl') return 'https://www.thepwhl.com/en/schedule';
+    if (isCollege(league)) {
+        const web = ESPN_HOCKEY[league].api;
+        return teamId ? `https://www.espn.com/${web}/team/schedule/_/id/${teamId}` : `https://www.espn.com/${web}/schedule`;
+    }
     const team = teamId && TEAMS.nhl[teamId];
     if (team) {
         const slug = NHL_SLUG_OVERRIDES[teamId] || team.name.toLowerCase().replace(/[^a-z]/g, '');
@@ -351,7 +355,7 @@ async function refreshKey(context) {
         presentGame(context, game, cfg);
     } catch (err) {
         log('Fetch error:', err.message);
-        setKey(context, [cfg.teamAbbr || league.toUpperCase(), 'Err'], undefined, resolveBgColor(cfg));
+        setKey(context, [cfg.teamAbbr || leagueLabel(league), 'Err'], undefined, resolveBgColor(cfg));
     } finally {
         refreshing.delete(context);
     }
@@ -372,9 +376,13 @@ function presentGame(context, game, cfg) {
     const prevGameState = prevGame && prevGame.gid === gid ? prevGame.state : null;
     prevState.set(context, game ? { gid, state: game.state } : null);
     if (!game || game.state !== 'final') gameFinalAt.delete(context);
-    if (prevGameState === 'live' && game && game.state === 'final') {
+    if (prevGameState === 'live' && game && game.state === 'final' && game.tie) {
+        gameFinalAt.set(context, Date.now()); // a college game can end tied: no winner, no fireworks
+        log('Final — tie, no fireworks');
+    } else if (prevGameState === 'live' && game && game.state === 'final') {
         gameFinalAt.set(context, Date.now()); // starts the Custom Link post-final grace window
-        const winnerIsHome = game.homeGoals >= game.awayGoals;
+        // ESPN (college) names the winner, which matters after a shootout; the other feeds go by goals.
+        const winnerIsHome = game.winner ? game.winner === 'home' : game.homeGoals >= game.awayGoals;
         const winnerId     = winnerIsHome ? game.homeId : game.awayId;
         log('Game over — fireworks for', teamName(league, winnerId));
         refreshing.delete(context);
@@ -444,7 +452,7 @@ function presentGame(context, game, cfg) {
 
 // ── Build key display lines ───────────────────────────────────────────────────
 function buildLines(game, cfg) {
-    const abbr = cfg.teamAbbr || (cfg.league || 'NHL').toUpperCase();
+    const abbr = cfg.teamAbbr || leagueLabel(cfg.league);
     if (!game)                     return offseasonLines(abbr);
     // Upcoming game (today, or the next one on an off day): stacked layout,
     // day line by calendar days — see pregameLines / pregameWhen.
@@ -454,19 +462,24 @@ function buildLines(game, cfg) {
         return pregameLines(game.awayAbbr, game.homeAbbr, false, when.day, when.time);
     }
     if (game.state === 'ppd')      return pregameLines(game.awayAbbr, game.homeAbbr, false, null, null, { text: 'PPD', fs: 14, color: '#E74C3C' });
+    // Score lines start at 18 and shrink (both together) only when a line won't
+    // fit: college abbreviations run to four or five letters ("MRMK 10").
+    const awayText = game.awayAbbr + ' ' + game.awayGoals, homeText = game.homeAbbr + ' ' + game.homeGoals;
+    const fitScore = t => { let fs = 18; while (fs > 10 && preWidth(t, fs) > 64) fs--; return fs; };
+    const sfs = Math.min(fitScore(awayText), fitScore(homeText));
     if (game.state === 'live')     return [
-        { text: game.awayAbbr + ' ' + game.awayGoals, fs: 18 },
-        { text: game.homeAbbr + ' ' + game.homeGoals, fs: 18 },
-        { text: game.periodStr,                        fs: 11, color: '#FFD700' },
+        { text: awayText,       fs: sfs },
+        { text: homeText,       fs: sfs },
+        { text: game.periodStr, fs: 11, color: '#FFD700' },
     ];
     if (game.state === 'final') {
         const label = game.endedIn === 'OT' ? 'Final/OT'
                     : game.endedIn === 'SO' ? 'Final/SO'
                     : 'Final';
         return [
-            { text: game.awayAbbr + ' ' + game.awayGoals, fs: 18 },
-            { text: game.homeAbbr + ' ' + game.homeGoals, fs: 18 },
-            { text: label,                                 fs: 12, color: '#FFD700' },
+            { text: awayText, fs: sfs },
+            { text: homeText, fs: sfs },
+            { text: label,    fs: 12, color: '#FFD700' },
         ];
     }
     return [abbr, '---'];
@@ -483,6 +496,16 @@ const HOCKEYTECH = {
     echl: { key: '2c2b89ea7345cae8', client_code: 'echl', site_id: '0' },
     pwhl: { key: '446521baf8c38984', client_code: 'pwhl', site_id: '0' },
 };
+
+// College hockey (Division I men's and women's) comes from ESPN's public site
+// API — the same feed the NBA/NFL/CFB plugins use. Team ids are ESPN's.
+const ESPN_HOCKEY = {
+    ncaam: { label: 'NCAA M', api: 'mens-college-hockey' },
+    ncaaw: { label: 'NCAA W', api: 'womens-college-hockey' },
+};
+const ESPN_SITE   = 'https://site.api.espn.com/apis/site/v2/sports/hockey/';
+const isCollege   = league => !!ESPN_HOCKEY[league];
+const leagueLabel = league => isCollege(league) ? ESPN_HOCKEY[league].label : String(league || 'nhl').toUpperCase();
 
 // ── Team data (id → name, division, primary color) ────────────────────────────
 // NHL is keyed by team abbreviation (matches api-web.nhle.com).
@@ -608,9 +631,31 @@ const TEAMS = {
     },
 };
 
-const teamColor = (league, id) => TEAMS[league]?.[id]?.color || '#FFFFFF';
-const teamName  = (league, id) => TEAMS[league]?.[id]?.name  || (id || '');
-const teamAbbr  = (league, id) => TEAMS[league]?.[id]?.abbr  || String(id || '???');
+// College teams aren't in the table above: their name and color are remembered
+// from each ESPN response as games come in (DYN_TEAMS). A near-black primary
+// would flash invisibly on a black key, so the alternate (or white) stands in.
+const DYN_TEAMS = {}; // league -> id -> { abbr, name, color }
+function luminance(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+    if (!m) return 1;
+    const n = parseInt(m[1], 16);
+    const ch = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * ch((n >> 16) & 255) + 0.7152 * ch((n >> 8) & 255) + 0.0722 * ch(n & 255);
+}
+function rememberTeam(league, t) {
+    if (!t || !t.id) return;
+    const hex = c => c ? '#' + String(c).replace(/^#/, '') : null;
+    const primary = hex(t.color), alt = hex(t.alternateColor);
+    const color = primary && luminance(primary) >= 0.04 ? primary : alt && luminance(alt) >= 0.04 ? alt : '#FFFFFF';
+    const short = String(t.shortDisplayName || t.location || '');
+    (DYN_TEAMS[league] = DYN_TEAMS[league] || {})[String(t.id)] = {
+        abbr: t.abbreviation, name: short && short.length <= 11 ? short : t.abbreviation, color,
+    };
+}
+const teamInfo  = (league, id) => TEAMS[league]?.[id] || DYN_TEAMS[league]?.[id];
+const teamColor = (league, id) => teamInfo(league, id)?.color || '#FFFFFF';
+const teamName  = (league, id) => teamInfo(league, id)?.name  || (id || '');
+const teamAbbr  = (league, id) => teamInfo(league, id)?.abbr  || String(id || '???');
 
 // ── Period label (NHL only — AHL/ECHL/PWHL use the feed's own period names) ────────
 function periodLabel(period) {
@@ -622,6 +667,7 @@ function periodLabel(period) {
 // ── Fetch dispatcher ──────────────────────────────────────────────────────────
 function fetchGame(league, teamId) {
     if (HOCKEYTECH[league]) return fetchHockeyTechGame(league, teamId);
+    if (isCollege(league))  return fetchEspnHockeyGame(league, teamId);
     return fetchNhlGame(teamId);
 }
 
@@ -728,7 +774,11 @@ function httpsGetJson(url, redirectsLeft = 3) {
         let settled = false, deadline = null;
         const settle = (fn, value) => { if (settled) return; settled = true; clearTimeout(deadline); fn(value); };
 
-        const req = https.get(url, { headers: { 'User-Agent': 'StreamDeckHockeyScores/1.0' } }, res => {
+        // ESPN's edge turns away requests that don't look like a browser (same as the NBA/NFL/CFB plugins).
+        const headers = /\.espn\.com\//.test(url)
+            ? { 'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/605.1.15', 'Accept': 'application/json, text/plain, */*' }
+            : { 'User-Agent': 'StreamDeckHockeyScores/1.0' };
+        const req = https.get(url, { headers }, res => {
             if ([301, 302, 307, 308].includes(res.statusCode) && res.headers.location && redirectsLeft > 0) {
                 res.resume();
                 httpsGetJson(res.headers.location, redirectsLeft - 1).then(v => settle(resolve, v), e => settle(reject, e));
@@ -1070,6 +1120,119 @@ function parseHockeyTechGame(g, league) {
     return { state: 'live', matchup, awayId, homeId, awayAbbr, homeAbbr, awayGoals, homeGoals, period: parseInt(g.Period, 10) || 1, periodStr, link, eventId };
 }
 
+// ── College hockey — ESPN site API ────────────────────────────────────────────
+// Scoreboard groups: none = every game (a full Division I Saturday is ~30), or
+// one conference's id. Team keys share the no-group scoreboard.
+function espnScoreboardUrl(league, ymd, group = '') {
+    return ESPN_SITE + ESPN_HOCKEY[league].api + '/scoreboard?dates=' + String(ymd).replace(/-/g, '') + '&limit=200' + (group ? '&groups=' + group : '');
+}
+
+async function fetchEspnHockeyGame(league, teamId) {
+    const data  = await cachedJson(espnScoreboardUrl(league, todayDateStr()));
+    const event = (data?.events || []).find(e =>
+        e.competitions?.[0]?.competitors?.some(c => String(c.team?.id) === String(teamId)));
+    if (event) return parseEspnHockeyEvent(event, league);
+    // Off day — look ahead instead of a dead-end "No Game"
+    try { return await fetchEspnHockeyNextGame(league, teamId); }
+    catch (e) { log('ESPN next-game lookup failed:', e.message); return null; }
+}
+
+async function fetchEspnHockeyNextGame(league, teamId) {
+    const data = await cachedJson(ESPN_SITE + ESPN_HOCKEY[league].api + '/teams/' + teamId + '/schedule', NEXT_GAME_TTL_MS);
+    const now  = Date.now();
+    const next = (data?.events || [])
+        .filter(e => (e.competitions?.[0]?.status || e.status)?.type?.state === 'pre' && Date.parse(e.date) > now)
+        .sort((a, b) => Date.parse(a.date) - Date.parse(b.date))[0];
+    if (!next) { log(leagueLabel(league), 'no upcoming games for', teamId); return null; }
+    if (beyondLookahead(etDateOf(next.date))) { log(leagueLabel(league), 'next game for', teamId, 'is past two weeks — Offseason'); return null; }
+    const game = parseEspnHockeyEvent(next, league);
+    return game ? { ...game, state: 'nextgame' } : null;
+}
+
+// ISO time → YYYY-MM-DD in Eastern (an evening game isn't pushed to the next UTC day).
+function etDateOf(iso) {
+    const p = etParts(Date.parse(iso));
+    return p.year + '-' + String(p.month).padStart(2, '0') + '-' + String(p.day).padStart(2, '0');
+}
+
+// One ESPN event → the key's game object (same shape as the NHL/HockeyTech parsers).
+function parseEspnHockeyEvent(e, league) {
+    try {
+        const comp   = e.competitions[0];
+        const status = comp.status || e.status || {};
+        const type   = status.type || {};
+        const name   = type.name || '';
+        const away   = comp.competitors.find(c => c.homeAway === 'away');
+        const home   = comp.competitors.find(c => c.homeAway === 'home');
+        rememberTeam(league, away?.team); rememberTeam(league, home?.team);
+        const awayId   = String(away?.team?.id || ''), homeId = String(home?.team?.id || '');
+        const awayAbbr = away?.team?.abbreviation || teamAbbr(league, awayId);
+        const homeAbbr = home?.team?.abbreviation || teamAbbr(league, homeId);
+        const matchup  = awayAbbr + ' @ ' + homeAbbr;
+        const gc       = (e.links || []).find(l => (l.text || '').toLowerCase() === 'gamecast');
+        const link     = gc?.href || `https://www.espn.com/${ESPN_HOCKEY[league].api}/game/_/gameId/${e.id}`;
+        // USCHO poll rank (ESPN sends 99 for unranked): only the Scoreboard's Top
+        // and ranking options use it; keys don't show it.
+        const rankOf   = c => { const r = c?.curatedRank?.current; return (r >= 1 && r <= 25) ? r : null; };
+        const base = { matchup, awayId, homeId, awayAbbr, homeAbbr, link, eventId: String(e.id),
+                       startIso: e.date, startMs: Date.parse(e.date), awayRank: rankOf(away), homeRank: rankOf(home) };
+
+        if (/POSTPONED|CANCEL|SUSPENDED/.test(name)) return { ...base, state: 'ppd' };
+        if (type.state === 'pre') return { ...base, state: 'preview', pre: e.season?.type === 1 || e.seasonType?.type === 1, time: fmtTime(e.date) };
+
+        const awayGoals = parseInt(away?.score?.value ?? away?.score, 10) || 0;
+        const homeGoals = parseInt(home?.score?.value ?? home?.score, 10) || 0;
+        const detail    = String(type.shortDetail || type.detail || '');
+
+        if (type.state === 'post') {
+            const endedIn = /SO/i.test(detail) ? 'SO' : /OT/i.test(detail) ? 'OT' : 'REG';
+            const winner  = away?.winner ? 'away' : home?.winner ? 'home' : null;
+            return { ...base, state: 'final', awayGoals, homeGoals, endedIn, winner, tie: !winner && awayGoals === homeGoals };
+        }
+
+        // Live: ESPN's short detail ends in the period name ("12:34 - 2nd", "3:10 - OT",
+        // "4:00 - 2OT"), which already handles the tournament's long overtimes.
+        const period  = status.period || 1;
+        const m       = /-\s*(\S+)\s*$/.exec(detail);
+        const pLabel  = m ? m[1] : periodLabel(period);
+        const inInt   = /END_PERIOD|INTERMISSION|HALFTIME/.test(name);
+        const periodStr = /^SO$/i.test(pLabel) ? 'SO' : inInt ? pLabel + ' INT' : (pLabel + ' ' + (status.displayClock || '')).trim();
+        return { ...base, state: 'live', awayGoals, homeGoals, period, periodStr };
+    } catch (err) {
+        log('parseEspnHockeyEvent error:', err.message);
+        return null;
+    }
+}
+
+// Team list for the settings panel: ESPN's standings list every Division I team
+// under its conference (62 men's teams in 7 groups). ESPN keeps the women's 45
+// teams in one group with no conferences, so they come as one A-to-Z list.
+const ESPN_CONF_NAMES = {
+    'East Coast Athletic Conference':        'ECAC Hockey',
+    'Central Collegiate Hockey Association': 'CCHA',
+    'National Collegiate Hockey Conference': 'NCHC',
+    'Big Ten Conference':                    'Big Ten',
+    'Independent':                           'Independents',
+};
+async function fetchEspnHockeyTeamList(league) {
+    const data = await httpsGetJson('https://site.api.espn.com/apis/v2/sports/hockey/' + ESPN_HOCKEY[league].api + '/standings');
+    const out = [], seen = new Set();
+    const walk = node => {
+        if (node?.standings?.entries) {
+            for (const entry of node.standings.entries) {
+                const t = entry.team || {};
+                if (!t.id || seen.has(String(t.id))) continue;
+                seen.add(String(t.id));
+                out.push({ value: String(t.id), abbr: t.abbreviation, name: t.displayName,
+                           division: league === 'ncaaw' ? '' : (ESPN_CONF_NAMES[node.name] || node.name) });
+            }
+        }
+        for (const c of node?.children || []) walk(c);
+    };
+    walk(data);
+    return out.filter(t => t.abbr && t.name).sort((a, b) => a.name.localeCompare(b.name));
+}
+
 // ── Live team lists (for the property inspector's search/browse UI) ───────────
 // The hardcoded TEAMS map above still drives colors and is the PI's offline
 // fallback, but the actual id/name/division list is refreshed from each
@@ -1083,7 +1246,9 @@ async function getLiveTeamList(league) {
     if (cached && (Date.now() - cached.fetchedAt) < TEAM_LIST_TTL) return cached.teams;
 
     try {
-        const teams = league === 'nhl' ? await fetchNhlTeamList() : await fetchHockeyTechTeamList(league);
+        const teams = league === 'nhl'     ? await fetchNhlTeamList()
+                    : isCollege(league)    ? await fetchEspnHockeyTeamList(league)
+                    : await fetchHockeyTechTeamList(league);
         if (teams && teams.length) {
             TEAM_LIST_CACHE[league] = { fetchedAt: Date.now(), teams };
             return teams;
@@ -1137,24 +1302,18 @@ async function fetchHockeyTechTeamList(league) {
         .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-// Fetches all 4 leagues' live team lists (each independently — one league
+// Fetches all six leagues' live team lists (each independently — one league
 // failing doesn't block the others) and relays them to the property inspector
 // that asked for them.
 async function sendLiveTeams(context) {
-    const [nhl, ahl, echl, pwhl] = await Promise.all([
-        getLiveTeamList('nhl').catch(e  => { log('nhl team list error:', e.message);  return null; }),
-        getLiveTeamList('ahl').catch(e  => { log('ahl team list error:', e.message);  return null; }),
-        getLiveTeamList('echl').catch(e => { log('echl team list error:', e.message); return null; }),
-        getLiveTeamList('pwhl').catch(e => { log('pwhl team list error:', e.message); return null; }),
-    ]);
+    const leagues = ['nhl', 'ahl', 'echl', 'pwhl', 'ncaam', 'ncaaw'];
+    const lists   = await Promise.all(leagues.map(l =>
+        getLiveTeamList(l).catch(e => { log(l + ' team list error:', e.message); return null; })));
 
     const teams = {};
-    if (nhl)  teams.nhl  = nhl;
-    if (ahl)  teams.ahl  = ahl;
-    if (echl) teams.echl = echl;
-    if (pwhl) teams.pwhl = pwhl;
+    leagues.forEach((l, i) => { if (lists[i]) teams[l] = lists[i]; });
 
-    if (!Object.keys(teams).length) { log('sendLiveTeams: all 4 leagues failed, PI keeps its static fallback'); return; }
+    if (!Object.keys(teams).length) { log('sendLiveTeams: every league failed, PI keeps its static fallback'); return; }
 
     log('Sending live team data to PI:', Object.keys(teams).map(l => l + '=' + teams[l].length).join(', '));
     ws.send(JSON.stringify({ event: 'sendToPropertyInspector', context, payload: { event: 'teamsData', teams } }));
@@ -1558,7 +1717,7 @@ async function flashKey(context, color, lines, spacing, restColor = 'black') {
 
 // ══ Scoreboard action ═════════════════════════════════════════════════════════
 // A second action in this plugin: every key you drag on becomes one slot of a
-// board showing today's games for one league — NHL, AHL, ECHL or PWHL — in start
+// board showing today's games for one league — NHL, AHL, ECHL, PWHL or college — in start
 // time order. Same keys as the team action: goal lamp (or flash) + goal card,
 // fireworks at the final.
 //  • Each key stores its own settings, so different pages (or different
@@ -1583,8 +1742,13 @@ const BOARD_LEAGUES = {
     ahl:  { label: 'AHL',  more: 'https://theahl.com/stats/daily-schedule' },
     echl: { label: 'ECHL', more: 'https://echl.com/schedule' },
     pwhl: { label: 'PWHL', more: 'https://www.thepwhl.com/en/schedule' },
+    ncaam: { label: 'NCAA M', more: 'https://www.espn.com/mens-college-hockey/scoreboard' },
+    ncaaw: { label: 'NCAA W', more: 'https://www.espn.com/womens-college-hockey/scoreboard' },
 };
-const BOARD_DEFAULTS = { league: 'nhl', sortOrder: 'column', finalsLast: false, goalLamp: true, bgColor: null, bgOpacity: 100 };
+// College boards: `show` = 'all' (Division I), 'top' (USCHO poll: Top 20 men,
+// Top 15 women; a game shows if either team is ranked) or a conference id;
+// `sortBy` = 'time' or 'rank'. Other leagues ignore both.
+const BOARD_DEFAULTS = { league: 'nhl', show: 'all', sortBy: 'time', sortOrder: 'column', finalsLast: false, goalLamp: true, bgColor: null, bgOpacity: 100 };
 
 const boardKeys       = new Map(); // context -> { device, coords, settings }
 const boardSlotGame   = new Map(); // context -> game currently in that slot
@@ -1599,6 +1763,9 @@ function boardCfg(settings) {
     // never joins, or moves, a neighbouring board until the user picks one.
     s.unset = !(settings && settings.league && BOARD_LEAGUES[settings.league]);
     s.league = s.unset ? '' : settings.league;
+    const college = !s.unset && isCollege(s.league);
+    s.show   = college ? (/^(all|top|\d+)$/.test(String(s.show || '')) ? String(s.show) : 'all') : '';
+    s.sortBy = college && s.sortBy === 'rank' ? 'rank' : 'time';
     s.sortOrder  = s.sortOrder === 'row' ? 'row' : 'column';
     s.finalsLast = !!s.finalsLast;
     s.goalLamp   = s.goalLamp !== false;
@@ -1606,7 +1773,10 @@ function boardCfg(settings) {
     s.bgOpacity  = s.bgOpacity != null && !isNaN(Number(s.bgOpacity)) ? Number(s.bgOpacity) : 100;
     return s;
 }
-const boardSig    = st => [st.league, st.sortOrder, st.finalsLast, st.goalLamp, st.bgColor || '', st.bgColor ? st.bgOpacity : ''].join('|');
+const boardSig    = st => [st.league, st.show, st.sortBy, st.sortOrder, st.finalsLast, st.goalLamp, st.bgColor || '', st.bgColor ? st.bgOpacity : ''].join('|');
+// The ESPN scoreboard group a college board reads: a conference id, else '' (every game).
+const boardGroup  = st => isCollege(st.league) && /^\d+$/.test(st.show) ? st.show : '';
+const boardMore   = st => BOARD_LEAGUES[st.league].more + (boardGroup(st) ? '/_/group/' + boardGroup(st) : '');
 const boardKeyCfg = st => ({ teamAbbr: '', league: st.league, goalLamp: st.goalLamp, bgColor: st.bgColor, bgOpacity: st.bgOpacity });
 
 function clearKeyMemory(context) {
@@ -1692,16 +1862,15 @@ function handleBoardEvent({ event, context, payload, device }) {
         case 'keyUp': {
             const k      = boardKeys.get(context);
             if (!k || k.settings.unset) break;   // nothing chosen yet — nothing to open
-            const league = k.settings.league;
             if (boardOverflow.has(context)) {
-                ws.send(JSON.stringify({ event: 'openUrl', payload: { url: BOARD_LEAGUES[league].more } }));
+                ws.send(JSON.stringify({ event: 'openUrl', payload: { url: boardMore(k.settings) } }));
                 break;
             }
             const game = boardSlotGame.get(context);
             if (game && game.link) { ws.send(JSON.stringify({ event: 'openUrl', payload: { url: game.link } })); break; }
             // "No Game" key: refresh the board and open the league's scores page
             refreshBoard();
-            ws.send(JSON.stringify({ event: 'openUrl', payload: { url: BOARD_LEAGUES[league].more } }));
+            ws.send(JSON.stringify({ event: 'openUrl', payload: { url: boardMore(k.settings) } }));
             break;
         }
     }
@@ -1717,16 +1886,34 @@ function sortBoardKeys(contexts, order) {
 
 
 // ── Today's games for one league (or the next game day's, if none today) ──────
-const boardDayCache = new Map(); // league -> { at, games }
+const boardDayCache = new Map(); // league|group -> { at, games }
 const BOARD_DAY_TTL_MS = 20_000;
 
-async function fetchBoardDay(league) {
-    const hit = boardDayCache.get(league);
+async function fetchBoardDay(league, group = '') {
+    const key = league + '|' + group;
+    const hit = boardDayCache.get(key);
     if (hit && Date.now() - hit.at < BOARD_DAY_TTL_MS) return hit.games;
-    const games = league === 'nhl' ? await fetchNhlBoardDay() : await fetchHockeyTechBoardDay(league);
+    const games = league === 'nhl'   ? await fetchNhlBoardDay()
+                : isCollege(league)  ? await fetchEspnHockeyBoardDay(league, group)
+                : await fetchHockeyTechBoardDay(league);
     games.sort((a, b) => (a.startMs || 0) - (b.startMs || 0));
-    boardDayCache.set(league, { at: Date.now(), games });
+    boardDayCache.set(key, { at: Date.now(), games });
     return games;
+}
+
+// College: today's games, or (none today) the next game day's within two weeks.
+// ESPN's scoreboard carries a season calendar of game days; future days are
+// cached like the other off-day lookups.
+async function fetchEspnHockeyBoardDay(league, group) {
+    const today = todayDateStr();
+    const data  = await cachedJson(espnScoreboardUrl(league, today, group));
+    let events  = data?.events || [];
+    if (!events.length) {
+        const cal  = (data?.leagues?.[0]?.calendar || []).map(c => etDateOf(typeof c === 'string' ? c : (c && (c.startDate || c.value)) || ''));
+        const next = cal.filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && d > today && !beyondLookahead(d)).sort()[0];
+        if (next) events = (await cachedJson(espnScoreboardUrl(league, next, group), NEXT_GAME_TTL_MS))?.events || [];
+    }
+    return events.map(e => parseEspnHockeyEvent(e, league)).filter(Boolean);   // a future day's keys show the day (pregameLines)
 }
 
 async function fetchNhlBoardDay() {
@@ -1774,6 +1961,13 @@ async function fetchHockeyTechBoardDay(league) {
 
 function boardGameList(games, st) {
     let list = games.slice();
+    if (isCollege(st.league)) {
+        if (st.show === 'top') list = list.filter(g => g.awayRank || g.homeRank);
+        if (st.sortBy === 'rank') {
+            const best = g => Math.min(g.awayRank || 99, g.homeRank || 99);
+            list.sort((a, b) => (best(a) - best(b)) || ((a.startMs || 0) - (b.startMs || 0)));
+        }
+    }
     if (st.finalsLast) list = [...list.filter(g => g.state !== 'final'), ...list.filter(g => g.state === 'final')];
     return list;
 }
@@ -1801,20 +1995,23 @@ async function refreshBoard() {
             if (!boards.has(id)) boards.set(id, { settings: k.settings, keys: [] });
             boards.get(id).keys.push(ctx);
         }
-        // One fetch per league in use.
-        const leagues = [...new Set([...boards.values()].map(b => b.settings.league))];
+        // One fetch per league (and college conference) in use.
+        const dayKey  = st => st.league + '|' + boardGroup(st);
+        const sources = new Map([...boards.values()].map(b => [dayKey(b.settings), b.settings]));
         const days = new Map();
-        await Promise.all(leagues.map(async lg => {
-            try { days.set(lg, await fetchBoardDay(lg)); }
-            catch (err) { log('Scoreboard fetch error (' + lg + '):', err.message); days.set(lg, null); }
+        await Promise.all([...sources].map(async ([key, st]) => {
+            try { days.set(key, await fetchBoardDay(st.league, boardGroup(st))); }
+            catch (err) { log('Scoreboard fetch error (' + key + '):', err.message); days.set(key, null); }
         }));
 
         const overflow = new Set();
         for (const b of boards.values()) {
-            const st     = b.settings, cfg = boardKeyCfg(st), day = days.get(st.league);
+            const st     = b.settings, cfg = boardKeyCfg(st), day = days.get(dayKey(st));
             const sorted = sortBoardKeys(b.keys.slice(), st.sortOrder);
             if (!day) { for (const ctx of sorted) if (!flashing.has(ctx)) setKey(ctx, [BOARD_LEAGUES[st.league].label, 'Err'], undefined, resolveBgColor(cfg)); continue; }
             const games = boardGameList(day, st);
+            // A college Top board on a day with games but none ranked shows "No Game", not Offseason.
+            if (!games.length && day.length) { for (const ctx of sorted) renderBoardKey(ctx, null, cfg); continue; }
             if (!games.length) { sorted.forEach((ctx, i) => renderBoardOffseason(ctx, i === 0, st, cfg)); continue; }
             const over  = games.length > sorted.length;
             const slots = over ? sorted.length - 1 : sorted.length;
