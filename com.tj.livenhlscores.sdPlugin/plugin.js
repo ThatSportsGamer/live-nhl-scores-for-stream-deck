@@ -1214,6 +1214,16 @@ const ESPN_CONF_NAMES = {
     'Big Ten Conference':                    'Big Ten',
     'Independent':                           'Independents',
 };
+// ESPN sometimes repeats the school as both location and nickname
+// ("Stonehill Stonehill", "Long Island University Long Island University").
+function cleanTeamName(s) {
+    const w = String(s || '').trim().split(/\s+/);
+    if (w.length % 2 === 0) {
+        const h = w.length / 2;
+        if (w.slice(0, h).join(' ') === w.slice(h).join(' ')) return w.slice(0, h).join(' ');
+    }
+    return w.join(' ');
+}
 async function fetchEspnHockeyTeamList(league) {
     const data = await httpsGetJson('https://site.api.espn.com/apis/v2/sports/hockey/' + ESPN_HOCKEY[league].api + '/standings');
     const out = [], seen = new Set();
@@ -1223,7 +1233,7 @@ async function fetchEspnHockeyTeamList(league) {
                 const t = entry.team || {};
                 if (!t.id || seen.has(String(t.id))) continue;
                 seen.add(String(t.id));
-                out.push({ value: String(t.id), abbr: t.abbreviation, name: t.displayName,
+                out.push({ value: String(t.id), abbr: t.abbreviation, name: cleanTeamName(t.displayName),
                            division: league === 'ncaaw' ? '' : (ESPN_CONF_NAMES[node.name] || node.name) });
             }
         }
