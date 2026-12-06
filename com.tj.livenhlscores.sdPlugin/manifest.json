@@ -1,0 +1,60 @@
+{
+    "Author": "T.J. Lauerman aka ThatSportsGamer",
+    "CodePath": "plugin.js",
+    "Description": "Shows live NHL, AHL, ECHL, PWHL, and Division I men's and women's college hockey scores on your Stream Deck. Track one team per key, or lay out tonight's games with the Scoreboard action — score, period, goal lamp and game status at a glance.",
+    "Name": "Live NHL Scores",
+    "UUID": "com.tj.livenhlscores",
+    "Category": "Live Sports Scores",
+    "URL": "https://github.com/ThatSportsGamer/live-nhl-scores-for-stream-deck",
+    "Icon": "imgs/plugin-icon",
+    "CategoryIcon": "imgs/category-icon",
+    "Version": "1.4.0.2",
+    "SDKVersion": 3,
+    "Software": {
+        "MinimumVersion": "7.1"
+    },
+    "OS": [
+        {
+            "Platform": "mac",
+            "MinimumVersion": "10.15"
+        },
+        {
+            "Platform": "windows",
+            "MinimumVersion": "10"
+        }
+    ],
+    "Nodejs": {
+        "Version": "24",
+        "Debug": "disabled"
+    },
+    "Actions": [
+        {
+            "Name": "Live NHL Scores",
+            "UUID": "com.tj.livenhlscores.score",
+            "Icon": "imgs/action-icon",
+            "Tooltip": "Shows live score for your chosen NHL, AHL, ECHL, PWHL, or college team. Updates every 30 seconds.",
+            "PropertyInspectorPath": "property-inspector.html",
+            "States": [
+                {
+                    "Image": "imgs/action-icon",
+                    "Title": ""
+                }
+            ],
+            "SupportedInMultiActions": false
+        },
+        {
+            "Name": "Live NHL Scoreboard",
+            "UUID": "com.tj.livenhlscores.scoreboard",
+            "Icon": "imgs/scoreboard-icon",
+            "Tooltip": "Fills your keys with today's NHL, AHL, ECHL, PWHL, or college games, one game per key.",
+            "PropertyInspectorPath": "scoreboard-inspector.html",
+            "States": [
+                {
+                    "Image": "imgs/scoreboard-icon",
+                    "Title": ""
+                }
+            ],
+            "SupportedInMultiActions": false
+        }
+    ]
+}
