@@ -6,6 +6,7 @@ Full version history for Live NHL Scores, newest first. The [README](README.md) 
 - Live keys now show the clock first, then the period, the way NHL.com does (8:16 2nd, 0:45 3rd, 3:10 OT), for every league: NHL, AHL, ECHL, PWHL, and college
 - Fix: live PWHL keys showed a bare period number (2 08:16) instead of 2nd
 - Overtime reads OT, with 2OT and up in the playoffs; a regular-season shootout reads SO, and an intermission reads 2nd INT
+- Fix: an AHL, ECHL, or PWHL preseason game more than a day or two out now gets the green PRE line too
 
 **v1.4.0.0**
 - New: Division I men's and women's college hockey. Pick "Men's college (D-I)" or "Women's college (D-I)" under League, then a conference (men's) and a school, or just search (results are tagged NCAA M and NCAA W). 62 men's and 45 women's teams, from ESPN

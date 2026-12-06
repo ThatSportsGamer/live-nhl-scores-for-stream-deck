@@ -1022,7 +1022,7 @@ async function fetchHockeyTechNextGame(league, teamId) {
     const link      = hockeyTechGameUrl(league, g.ID);
     const startISO  = g.GameDateISO8601 || g.Date;
 
-    return { state: 'nextgame', matchup, startIso: startISO, time: fmtTime(startISO), awayId, homeId, awayAbbr, homeAbbr, link };
+    return { state: 'nextgame', pre: isHtPreseason(league, g.SeasonID), matchup, startIso: startISO, time: fmtTime(startISO), awayId, homeId, awayAbbr, homeAbbr, link };
 }
 
 // A final from more than this many calendar days ago isn't worth holding on the
