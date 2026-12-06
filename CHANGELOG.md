@@ -2,6 +2,9 @@
 
 Full version history for Live NHL Scores, newest first. The [README](README.md) lists the three most recent updates.
 
+**v1.4.0.1**
+- Fix: live PWHL keys now show the period as 2nd 08:16 instead of 2 08:16, matching the NHL keys. AHL and ECHL period labels go through the same cleanup, and overtime reads OT (2OT and up in the playoffs)
+
 **v1.4.0.0**
 - New: Division I men's and women's college hockey. Pick "Men's college (D-I)" or "Women's college (D-I)" under League, then a conference (men's) and a school, or just search (results are tagged NCAA M and NCAA W). 62 men's and 45 women's teams, from ESPN
 - Goals get the goal lamp and a GOAL +1 card, finals get fireworks in the school's color, and a key press opens ESPN Gamecast. Overtime finals read "Final/OT", and a game that ends tied shows the tied score with no fireworks

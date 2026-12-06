@@ -28,6 +28,9 @@ A Stream Deck plugin that shows live hockey scores directly on your keys—**NHL
 
 ## Recent Updates
 
+**v1.4.0.1**
+- Fix: live PWHL keys now show the period as 2nd 08:16 instead of 2 08:16, matching the NHL keys. AHL and ECHL period labels go through the same cleanup, and overtime reads OT (2OT and up in the playoffs)
+
 **v1.4.0.0**
 - New: Division I men's and women's college hockey. Pick "Men's college (D-I)" or "Women's college (D-I)" under League, then a conference (men's) and a school, or just search (results are tagged NCAA M and NCAA W). 62 men's and 45 women's teams, from ESPN
 - Goals get the goal lamp and a GOAL +1 card, finals get fireworks in the school's color, and a key press opens ESPN Gamecast. Overtime finals read "Final/OT", and a game that ends tied shows the tied score with no fireworks
@@ -38,11 +41,6 @@ A Stream Deck plugin that shows live hockey scores directly on your keys—**NHL
 - New: preseason games get a green PRE day line: "PRE Today" on game day, "PRE Sun" within the week, and "PRE 12/1" further out. Works for the NHL, AHL, ECHL, and PWHL
 - New: in the offseason, a team key shows the team over "Offseason" instead of "No Game". Keys look ahead two weeks for the next game; nothing in that window counts as the offseason
 - New: an offseason Scoreboard shows the league over "Offseason" on its first key, with the rest blank
-
-**v1.3.0.0**
-- New: the **PWHL**. All 12 teams for 2026-27 are in, including the four new ones (Detroit Clutch, Hamilton Havoc, San Jose Sea Lions, Vegas Vanguards). Track a team on its own key or pick PWHL for a Scoreboard (up to 6 keys). Goals get the goal lamp and a GOAL +1 card, finals get fireworks, and a key press opens the game's page on thepwhl.com
-- Team search and the league dropdown include the PWHL, with teams grouped by East and West
-- Shorter settings panels (the details are in the README), and the Scoreboard board hint is fixed: it now says how many touching keys a change applies to
 
 Older updates: see the full version history in [CHANGELOG.md](CHANGELOG.md).
 

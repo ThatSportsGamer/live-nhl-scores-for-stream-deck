@@ -664,6 +664,19 @@ function periodLabel(period) {
     return ['', '1st', '2nd', '3rd'][period] || (period + 'th');
 }
 
+// HockeyTech's PeriodNameShort varies by league: the PWHL sends a bare "2",
+// others "2nd", "OT1", "SO". Normalize to the NHL keys' form: 1st/2nd/3rd,
+// OT (2OT, 3OT in the playoffs), SO.
+function htPeriodLabel(short, period) {
+    const raw = String(short || period || '1').trim().toUpperCase();
+    if (/SO|SHOOT/.test(raw)) return 'SO';
+    const ot = raw.match(/^(\d*)\s*OT\s*(\d*)$/);
+    if (ot) { const n = parseInt(ot[1] || ot[2] || '1', 10); return n > 1 ? n + 'OT' : 'OT'; }
+    const n = parseInt(raw, 10);
+    if (!isNaN(n)) return n <= 3 ? ['', '1st', '2nd', '3rd'][Math.max(n, 1)] : (n - 3 > 1 ? (n - 3) + 'OT' : 'OT');
+    return raw.toLowerCase().replace(/^(\d)(st|nd|rd|th)$/, '$1$2') || '1st';
+}
+
 // ── Fetch dispatcher ──────────────────────────────────────────────────────────
 function fetchGame(league, teamId) {
     if (HOCKEYTECH[league]) return fetchHockeyTechGame(league, teamId);
@@ -1111,7 +1124,7 @@ function parseHockeyTechGame(g, league) {
 
     // Live — the feed's own period naming (e.g. "3rd", "OT1") is already
     // display-ready, unlike the NHL feed which only gives a numeric period.
-    const pLabel    = g.PeriodNameShort || (g.Period ? g.Period + '' : '1st');
+    const pLabel    = htPeriodLabel(g.PeriodNameShort, g.Period);
     const inInt     = g.Intermission === '1' || g.Intermission === 1;
     const periodStr = /so/i.test(pLabel)  ? 'SO'
                      : inInt               ? pLabel + ' INT'
