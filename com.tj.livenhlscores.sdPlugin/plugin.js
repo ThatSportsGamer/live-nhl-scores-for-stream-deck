@@ -658,22 +658,32 @@ const teamName  = (league, id) => teamInfo(league, id)?.name  || (id || '');
 const teamAbbr  = (league, id) => teamInfo(league, id)?.abbr  || String(id || '???');
 
 // ── Period label (NHL only — AHL/ECHL/PWHL use the feed's own period names) ────────
-function periodLabel(period) {
+function periodLabel(period, playoff) {
     if (period === 4) return 'OT';
-    if (period >= 5)  return 'SO';
+    if (period >= 5)  return playoff ? (period - 3) + 'OT' : 'SO';
     return ['', '1st', '2nd', '3rd'][period] || (period + 'th');
+}
+
+// Live key line, same for every league: clock first ("08:16 2nd", "03:10 OT"),
+// "2nd INT" in intermission, "SO" in a shootout.
+function livePeriodStr(label, clock, inInt) {
+    if (/^SO$/i.test(label)) return 'SO';
+    if (inInt) return label + ' INT';
+    return ((clock || '') + ' ' + label).trim();
 }
 
 // HockeyTech's PeriodNameShort varies by league: the PWHL sends a bare "2",
 // others "2nd", "OT1", "SO". Normalize to the NHL keys' form: 1st/2nd/3rd,
-// OT (2OT, 3OT in the playoffs), SO.
-function htPeriodLabel(short, period) {
+// OT (2OT, 3OT in the playoffs), SO (a bare 5 in the regular season).
+function htPeriodLabel(short, period, playoff) {
     const raw = String(short || period || '1').trim().toUpperCase();
     if (/SO|SHOOT/.test(raw)) return 'SO';
     const ot = raw.match(/^(\d*)\s*OT\s*(\d*)$/);
     if (ot) { const n = parseInt(ot[1] || ot[2] || '1', 10); return n > 1 ? n + 'OT' : 'OT'; }
     const n = parseInt(raw, 10);
-    if (!isNaN(n)) return n <= 3 ? ['', '1st', '2nd', '3rd'][Math.max(n, 1)] : (n - 3 > 1 ? (n - 3) + 'OT' : 'OT');
+    if (!isNaN(n)) if (n <= 3) return ['', '1st', '2nd', '3rd'][Math.max(n, 1)];
+        if (n === 4) return 'OT';
+        return playoff ? (n - 3) + 'OT' : 'SO';   // regular season: one OT, then the shootout
     return raw.toLowerCase().replace(/^(\d)(st|nd|rd|th)$/, '$1$2') || '1st';
 }
 
@@ -895,10 +905,8 @@ function parseNhlGame(g) {
         const period         = g.period || 1;
         const timeRemaining  = g.clock?.timeRemaining || '??:??';
         const inIntermission = g.clock?.inIntermission || false;
-        const pLabel         = periodLabel(period);
-        const periodStr      = pLabel === 'SO'   ? 'SO'
-                             : inIntermission     ? pLabel + ' INT'
-                             : pLabel + ' ' + timeRemaining;
+        const pLabel         = periodLabel(period, g.gameType === 3);
+        const periodStr      = livePeriodStr(pLabel, timeRemaining, inIntermission);
 
         // Latest goal's team / strength / modifier, for the label card after the
         // goal lamp. Already in this response — no extra request needed.
@@ -949,6 +957,7 @@ function hockeyTechGameUrl(league, gameId) {
 // HockeyTech has no per-game preseason flag: preseason is its own season ("2026-27
 // Pre-Season"), so each league's season list (cached 6 h) says which SeasonIDs to mark.
 const HT_PRE_SEASONS = {};   // league -> Set of SeasonIDs
+const HT_PLAYOFF_SEASONS = {};   // league -> Set of playoff SeasonIDs
 const htSeasonsAt    = {};   // league -> when the list was last asked for
 async function loadHtPreseasons(league) {
     if (htSeasonsAt[league] && Date.now() - htSeasonsAt[league] < 6 * 3600e3) return;
@@ -960,11 +969,14 @@ async function loadHtPreseasons(league) {
         const data = await httpsGetJson(url);
         HT_PRE_SEASONS[league] = new Set((data?.SiteKit?.Seasons || [])
             .filter(s => /pre-?\s?season/i.test(s.season_name || '')).map(s => String(s.season_id)));
+        HT_PLAYOFF_SEASONS[league] = new Set((data?.SiteKit?.Seasons || [])
+            .filter(s => s.playoff === '1' || /playoff/i.test(s.season_name || '')).map(s => String(s.season_id)));
     } catch (e) {
         htSeasonsAt[league] = Date.now() - 5.5 * 3600e3;   // try again in about 30 min
         log(league.toUpperCase() + ' seasons list failed:', e.message);
     }
 }
+const isHtPlayoff   = (league, seasonId) => !!(HT_PLAYOFF_SEASONS[league] && HT_PLAYOFF_SEASONS[league].has(String(seasonId)));
 const isHtPreseason = (league, seasonId) => !!(HT_PRE_SEASONS[league] && HT_PRE_SEASONS[league].has(String(seasonId)));
 
 async function fetchHockeyTechGame(league, teamId) {
@@ -1124,11 +1136,9 @@ function parseHockeyTechGame(g, league) {
 
     // Live — the feed's own period naming (e.g. "3rd", "OT1") is already
     // display-ready, unlike the NHL feed which only gives a numeric period.
-    const pLabel    = htPeriodLabel(g.PeriodNameShort, g.Period);
+    const pLabel    = htPeriodLabel(g.PeriodNameShort, g.Period, isHtPlayoff(league, g.SeasonID));
     const inInt     = g.Intermission === '1' || g.Intermission === 1;
-    const periodStr = /so/i.test(pLabel)  ? 'SO'
-                     : inInt               ? pLabel + ' INT'
-                     : pLabel + ' ' + (g.GameClock || '');
+    const periodStr = livePeriodStr(pLabel, g.GameClock, inInt);
 
     return { state: 'live', matchup, awayId, homeId, awayAbbr, homeAbbr, awayGoals, homeGoals, period: parseInt(g.Period, 10) || 1, periodStr, link, eventId };
 }
@@ -1209,7 +1219,7 @@ function parseEspnHockeyEvent(e, league) {
         const m       = /-\s*(\S+)\s*$/.exec(detail);
         const pLabel  = m ? m[1] : periodLabel(period);
         const inInt   = /END_PERIOD|INTERMISSION|HALFTIME/.test(name);
-        const periodStr = /^SO$/i.test(pLabel) ? 'SO' : inInt ? pLabel + ' INT' : (pLabel + ' ' + (status.displayClock || '')).trim();
+        const periodStr = livePeriodStr(pLabel, status.displayClock, inInt);
         return { ...base, state: 'live', awayGoals, homeGoals, period, periodStr };
     } catch (err) {
         log('parseEspnHockeyEvent error:', err.message);
