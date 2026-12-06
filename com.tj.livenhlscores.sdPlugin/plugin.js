@@ -2062,7 +2062,7 @@ async function refreshBoard() {
         boardOverflow = overflow;
     } catch (err) {
         log('Scoreboard error:', err.message);
-        for (const ctx of boardKeys.keys()) if (!flashing.has(ctx)) setKey(ctx, ['NHL', 'Err']);
+        for (const [ctx, k] of boardKeys) if (!flashing.has(ctx)) setKey(ctx, [BOARD_LEAGUES[k.settings?.league]?.label || 'NHL', 'Err']);
     } finally {
         boardRefreshing = false;
         scheduleBoard();
