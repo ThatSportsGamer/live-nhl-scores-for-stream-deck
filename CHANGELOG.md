@@ -2,6 +2,9 @@
 
 Full version history for Live NHL Scores, newest first. The [README](README.md) lists the three most recent updates.
 
+**v1.4.0.2**
+- Fix: if a Scoreboard can't load, its keys show their own league (AHL, PWHL, NCAA M...) over "Err" instead of always "NHL"
+
 **v1.4.0.1**
 - Live keys now show the clock first, then the period, the way NHL.com does (8:16 2nd, 0:45 3rd, 3:10 OT), for every league: NHL, AHL, ECHL, PWHL, and college
 - Fix: live PWHL keys showed a bare period number (2 08:16) instead of 2nd

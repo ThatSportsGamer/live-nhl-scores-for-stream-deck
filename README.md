@@ -28,6 +28,9 @@ A Stream Deck plugin that shows live hockey scores directly on your keys—**NHL
 
 ## Recent Updates
 
+**v1.4.0.2**
+- Fix: if a Scoreboard can't load, its keys show their own league (AHL, PWHL, NCAA M...) over "Err" instead of always "NHL"
+
 **v1.4.0.1**
 - Live keys now show the clock first, then the period, the way NHL.com does (8:16 2nd, 0:45 3rd, 3:10 OT), for every league: NHL, AHL, ECHL, PWHL, and college
 - Fix: live PWHL keys showed a bare period number (2 08:16) instead of 2nd
@@ -39,11 +42,6 @@ A Stream Deck plugin that shows live hockey scores directly on your keys—**NHL
 - Goals get the goal lamp and a GOAL +1 card, finals get fireworks in the school's color, and a key press opens ESPN Gamecast. Overtime finals read "Final/OT", and a game that ends tied shows the tied score with no fireworks
 - New on the Scoreboard: for college, a Show list picks all of Division I, the USCHO poll (Top 20 men, Top 15 women; a game shows if either team is ranked), or one men's conference, and Order sorts by puck drop or by ranking
 - Long team abbreviations shrink just enough to fit the score lines
-
-**v1.3.1.0**
-- New: preseason games get a green PRE day line: "PRE Today" on game day, "PRE Sun" within the week, and "PRE 12/1" further out. Works for the NHL, AHL, ECHL, and PWHL
-- New: in the offseason, a team key shows the team over "Offseason" instead of "No Game". Keys look ahead two weeks for the next game; nothing in that window counts as the offseason
-- New: an offseason Scoreboard shows the league over "Offseason" on its first key, with the rest blank
 
 Older updates: see the full version history in [CHANGELOG.md](CHANGELOG.md).
 
