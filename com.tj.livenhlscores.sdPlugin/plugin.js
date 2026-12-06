@@ -664,12 +664,14 @@ function periodLabel(period, playoff) {
     return ['', '1st', '2nd', '3rd'][period] || (period + 'th');
 }
 
-// Live key line, same for every league: clock first ("08:16 2nd", "03:10 OT"),
+// Live key line, same for every league: clock first ("8:16 2nd", "3:10 OT"),
 // "2nd INT" in intermission, "SO" in a shootout.
 function livePeriodStr(label, clock, inInt) {
     if (/^SO$/i.test(label)) return 'SO';
     if (inInt) return label + ' INT';
-    return ((clock || '') + ' ' + label).trim();
+    // No leading zero on the minutes: 8:16, 0:45.
+    const c = String(clock || '').trim().replace(/^0(\d:)/, '$1');
+    return (c + ' ' + label).trim();
 }
 
 // HockeyTech's PeriodNameShort varies by league: the PWHL sends a bare "2",

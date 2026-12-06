@@ -3,7 +3,7 @@
 Full version history for Live NHL Scores, newest first. The [README](README.md) lists the three most recent updates.
 
 **v1.4.0.1**
-- Live keys now show the clock first, then the period, the way NHL.com does (08:16 2nd, 03:10 OT), for every league: NHL, AHL, ECHL, PWHL, and college
+- Live keys now show the clock first, then the period, the way NHL.com does (8:16 2nd, 0:45 3rd, 3:10 OT), for every league: NHL, AHL, ECHL, PWHL, and college
 - Fix: live PWHL keys showed a bare period number (2 08:16) instead of 2nd
 - Overtime reads OT, with 2OT and up in the playoffs; a regular-season shootout reads SO, and an intermission reads 2nd INT
 
