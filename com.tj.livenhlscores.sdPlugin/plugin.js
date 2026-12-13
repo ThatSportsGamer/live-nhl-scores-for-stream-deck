@@ -504,6 +504,9 @@ const ESPN_HOCKEY = {
     ncaaw: { label: 'NCAA W', api: 'womens-college-hockey' },
 };
 const ESPN_SITE   = 'https://site.api.espn.com/apis/site/v2/sports/hockey/';
+// Our own abbreviations where ESPN's scoreboard sends a long one (keyed by league, then ESPN team id).
+const ESPN_ABBR_OVERRIDE = { ncaam: { '284': 'STO' }, ncaaw: { '284': 'STO' } };
+const espnAbbr = (league, t) => (t && ESPN_ABBR_OVERRIDE[league]?.[String(t.id)]) || t?.abbreviation;
 const isCollege   = league => !!ESPN_HOCKEY[league];
 const leagueLabel = league => isCollege(league) ? ESPN_HOCKEY[league].label : String(league || 'nhl').toUpperCase();
 
@@ -649,7 +652,7 @@ function rememberTeam(league, t) {
     const color = primary && luminance(primary) >= 0.04 ? primary : alt && luminance(alt) >= 0.04 ? alt : '#FFFFFF';
     const short = String(t.shortDisplayName || t.location || '');
     (DYN_TEAMS[league] = DYN_TEAMS[league] || {})[String(t.id)] = {
-        abbr: t.abbreviation, name: short && short.length <= 11 ? short : t.abbreviation, color,
+        abbr: espnAbbr(league, t), name: short && short.length <= 11 ? short : espnAbbr(league, t), color,
     };
 }
 const teamInfo  = (league, id) => TEAMS[league]?.[id] || DYN_TEAMS[league]?.[id];
@@ -1190,8 +1193,8 @@ function parseEspnHockeyEvent(e, league) {
         const home   = comp.competitors.find(c => c.homeAway === 'home');
         rememberTeam(league, away?.team); rememberTeam(league, home?.team);
         const awayId   = String(away?.team?.id || ''), homeId = String(home?.team?.id || '');
-        const awayAbbr = away?.team?.abbreviation || teamAbbr(league, awayId);
-        const homeAbbr = home?.team?.abbreviation || teamAbbr(league, homeId);
+        const awayAbbr = espnAbbr(league, away?.team) || teamAbbr(league, awayId);
+        const homeAbbr = espnAbbr(league, home?.team) || teamAbbr(league, homeId);
         const matchup  = awayAbbr + ' @ ' + homeAbbr;
         const gc       = (e.links || []).find(l => (l.text || '').toLowerCase() === 'gamecast');
         const link     = gc?.href || `https://www.espn.com/${ESPN_HOCKEY[league].api}/game/_/gameId/${e.id}`;
@@ -1257,7 +1260,7 @@ async function fetchEspnHockeyTeamList(league) {
                 const t = entry.team || {};
                 if (!t.id || seen.has(String(t.id))) continue;
                 seen.add(String(t.id));
-                out.push({ value: String(t.id), abbr: t.abbreviation, name: cleanTeamName(t.displayName),
+                out.push({ value: String(t.id), abbr: espnAbbr(league, t), name: cleanTeamName(t.displayName),
                            division: league === 'ncaaw' ? '' : (ESPN_CONF_NAMES[node.name] || node.name) });
             }
         }
