@@ -2,6 +2,10 @@
 
 Full version history for Live NHL Scores, newest first. The [README](README.md) lists the three most recent updates.
 
+**v1.4.0.3**
+- Team keys now look up to 15 days ahead for the next game (50 for college hockey, covering the winter break) before showing Offseason. The Scoreboard looks just as far ahead for the next game day
+- AHL, ECHL, and PWHL keys now move on to the next game after the overnight rollover (5:00 AM Eastern) instead of holding the last final for up to three days, the same as NHL keys
+
 **v1.4.0.2**
 - Fix: if a Scoreboard can't load, its keys show their own league (AHL, PWHL, NCAA M...) over "Err" instead of always "NHL"
 

@@ -28,6 +28,10 @@ A Stream Deck plugin that shows live hockey scores directly on your keys—**NHL
 
 ## Recent Updates
 
+**v1.4.0.3**
+- Team keys now look up to 15 days ahead for the next game (50 for college hockey, covering the winter break) before showing Offseason. The Scoreboard looks just as far ahead for the next game day
+- AHL, ECHL, and PWHL keys now move on to the next game after the overnight rollover (5:00 AM Eastern) instead of holding the last final for up to three days, the same as NHL keys
+
 **v1.4.0.2**
 - Fix: if a Scoreboard can't load, its keys show their own league (AHL, PWHL, NCAA M...) over "Err" instead of always "NHL"
 
@@ -36,12 +40,6 @@ A Stream Deck plugin that shows live hockey scores directly on your keys—**NHL
 - Fix: live PWHL keys showed a bare period number (2 08:16) instead of 2nd
 - Overtime reads OT, with 2OT and up in the playoffs; a regular-season shootout reads SO, and an intermission reads 2nd INT
 - Fix: an AHL, ECHL, or PWHL preseason game more than a day or two out now gets the green PRE line too
-
-**v1.4.0.0**
-- New: Division I men's and women's college hockey. Pick "Men's college (D-I)" or "Women's college (D-I)" under League, then a conference (men's) and a school, or just search (results are tagged NCAA M and NCAA W). 62 men's and 45 women's teams, from ESPN
-- Goals get the goal lamp and a GOAL +1 card, finals get fireworks in the school's color, and a key press opens ESPN Gamecast. Overtime finals read "Final/OT", and a game that ends tied shows the tied score with no fireworks
-- New on the Scoreboard: for college, a Show list picks all of Division I, the USCHO poll (Top 20 men, Top 15 women; a game shows if either team is ranked), or one men's conference, and Order sorts by puck drop or by ranking
-- Long team abbreviations shrink just enough to fit the score lines
 
 Older updates: see the full version history in [CHANGELOG.md](CHANGELOG.md).
 
@@ -133,7 +131,7 @@ BOS  1
 Final/OT
 ```
 
-**Off day** (your team's next game—the weekday, or the date when it's a week or more away; keys look two weeks ahead):
+**Off day** (your team's next game—the weekday, or the date when it's a week or more away; keys look 15 days ahead, 50 for college):
 ```
 TOR
 @ BOS
@@ -149,7 +147,7 @@ PRE Sun
 7:00 PM
 ```
 
-**Offseason** (nothing scheduled in the next two weeks):
+**Offseason** (nothing scheduled in the next 15 days, or 50 for college):
 ```
  TOR
 Offseason
@@ -168,7 +166,7 @@ Each **Live NHL Scoreboard** key is one of today's games, in start-time order. T
 - **More games than keys:** the last key shows `+N more`. **More keys than games:** the extra keys show `No Game`. Pressing either opens the league's scores page (ESPN's for college)
 - **Fill order:** top-to-bottom (default) or left-to-right. **Finals last:** optionally move finished games to the end
 - **Tip for smaller Stream Decks** (Mini, Neo, a 15-key MK.2): turn on finals last, so live and upcoming games keep their keys and finished games move to the `+N more` key.
-- **Day change:** the board keeps today's games until 5:00 AM Eastern (2:00 AM Pacific), then moves to the next day. On a day with no games it shows the next game day's schedule (each key shows the day and time on their own lines). It looks two weeks ahead at most; with nothing in that window, the first key shows the league over `Offseason` and the rest go blank.
+- **Day change:** the board keeps today's games until 5:00 AM Eastern (2:00 AM Pacific), then moves to the next day. On a day with no games it shows the next game day's schedule (each key shows the day and time on their own lines). It looks 15 days ahead at most (50 for college); with nothing in that window, the first key shows the league over `Offseason` and the rest go blank.
 - **Multiple boards:** each key remembers its own settings, so different pages can show different leagues, and boards can share a page too: give each its own background color to tell them apart. Keys with the same settings join one board even if they don't touch. A settings change covers the key and every touching key with the same settings, so leave a gap if you want to change one group on its own. New Scoreboard keys start with "Select a League" until you pick one, and changing one key only changes that key (keys placed side by side with the same settings still move together)
 - **Multiple Stream Decks:** each deck (including a Virtual Stream Deck or Stream Deck Mobile) gets its own boards
 

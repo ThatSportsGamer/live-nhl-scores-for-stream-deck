@@ -720,15 +720,19 @@ function todayDateStr() {
     return p.year + '-' + String(p.month).padStart(2, '0') + '-' + String(p.day).padStart(2, '0');
 }
 
-// Off days look ahead at most two weeks (same as Live MLB Scores); nothing in that
-// window = offseason. Keeps keys from showing a game months away all summer.
-const LOOKAHEAD_DAYS = 14;
-function lookaheadLimitStr() {
+// Off days look ahead a set number of days per league; nothing in that window =
+// offseason. Keeps keys from showing a game months away all summer. 15 days for
+// the pro leagues (none has a longer in-season break); 50 for college hockey,
+// whose winter break can run well past a month.
+const LOOKAHEAD_DAYS = 15;
+const COLLEGE_LOOKAHEAD_DAYS = 50;
+const lookaheadDays = league => (league === 'ncaam' || league === 'ncaaw') ? COLLEGE_LOOKAHEAD_DAYS : LOOKAHEAD_DAYS;
+function lookaheadLimitStr(league) {
     const d = new Date(todayDateStr() + 'T12:00:00Z');
-    d.setUTCDate(d.getUTCDate() + LOOKAHEAD_DAYS);
+    d.setUTCDate(d.getUTCDate() + lookaheadDays(league));
     return d.toISOString().slice(0, 10);
 }
-const beyondLookahead = ymd => !!ymd && String(ymd).slice(0, 10) > lookaheadLimitStr();
+const beyondLookahead = (ymd, league) => !!ymd && String(ymd).slice(0, 10) > lookaheadLimitStr(league);
 
 // ── Shared fetch cache ────────────────────────────────────────────────────────
 // Every feed read goes through cachedJson(): one request per URL per TTL no
@@ -836,7 +840,7 @@ async function fetchNhlNextGame(teamAbbrVal, weekStart = 'now', hopsLeft = 4) {
     const games = (data?.games || []).slice().sort((a, b) => new Date(a.startTimeUTC) - new Date(b.startTimeUTC));
     const g     = games.find(g => g.gameState === 'FUT' || g.gameState === 'PRE');
 
-    if (g && beyondLookahead(g.gameDate)) return null;   // offseason
+    if (g && beyondLookahead(g.gameDate, 'nhl')) return null;   // offseason
     if (g) {
         const awayId    = g.awayTeam?.abbrev || '???';
         const homeId    = g.homeTeam?.abbrev || '???';
@@ -996,9 +1000,8 @@ async function fetchHockeyTechGame(league, teamId) {
 }
 
 // ── Next scheduled game (shown on off days instead of a dead-end "No Game") ──
-// Widens the window to a forward-only 21 days (roughly MLB's 2-week lookahead,
-// padded for AHL/ECHL's less frequent schedule) since the normal ±3 day scorebar
-// call above already came back empty for this team.
+// Widens the window to a forward-only 21 days (covers the 15-day look-ahead)
+// since the scorebar call above had nothing current for this team.
 async function fetchHockeyTechNextGame(league, teamId) {
     const conf = HOCKEYTECH[league];
     const url  = hockeyTechUrl(league, 0, 21);
@@ -1008,7 +1011,7 @@ async function fetchHockeyTechNextGame(league, teamId) {
     const matches = games
         .filter(g => String(g.HomeID) === String(teamId) || String(g.VisitorID) === String(teamId))
         .filter(g => { const s = classifyHockeyTechStatus(g).state; return s === 'preview' || s === 'nextgame'; })
-        .filter(g => !beyondLookahead(g.Date))   // offseason past two weeks
+        .filter(g => !beyondLookahead(g.Date, league))   // offseason past the look-ahead
         .sort((a, b) => new Date(a.GameDateISO8601 || a.Date) - new Date(b.GameDateISO8601 || b.Date));
 
     if (!matches.length) { log(league.toUpperCase() + ' API: no upcoming games in next 21 days for', teamId); return null; }
@@ -1025,24 +1028,20 @@ async function fetchHockeyTechNextGame(league, teamId) {
     return { state: 'nextgame', pre: isHtPreseason(league, g.SeasonID), matchup, startIso: startISO, time: fmtTime(startISO), awayId, homeId, awayAbbr, homeAbbr, link };
 }
 
-// A final from more than this many calendar days ago isn't worth holding on the
-// key. Matches the ±3 day window the scorebar is asked for, but that window turned
-// out not to be a hard bound in the offseason: the feed keeps returning a team's
-// last playoff final (e.g. a June Kelly Cup game) long after, and since a final
-// was returned the next-game lookup never ran and the key never moved on.
-const HT_STALE_FINAL_DAYS = 3;
-
+// A final holds on the key only through the day rollover (5 AM ET, todayDateStr),
+// the same as NHL keys; after that a final from an earlier day is dropped and the
+// key moves on to the next game (fetchHockeyTechNextGame). This also covers the
+// offseason, when the feed keeps returning a team's last playoff final long after.
 function isStaleHockeyTechFinal(g) {
     if (classifyHockeyTechStatus(g).state !== 'final') return false;
-    const gameDay = Date.parse((g.Date || '').slice(0, 10));
-    const today   = Date.parse(todayDateStr());
-    if (!Number.isFinite(gameDay) || !Number.isFinite(today)) return false; // can't tell — keep it
-    return (today - gameDay) / 86400000 > HT_STALE_FINAL_DAYS;
+    const gameDay = (g.Date || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(gameDay)) return false; // can't tell — keep it
+    return gameDay < todayDateStr();
 }
 
 // Picks the single most relevant game for this team out of the ±3 day window:
-// a game in progress beats an upcoming game, which beats a past final (so the
-// key holds the last result until the next game appears on the schedule).
+// a game in progress beats an upcoming game, which beats a final. Finals from
+// before today's rollover are dropped first, so a final holds only until 5 AM ET.
 function parseHockeyTechScores(data, league, teamId) {
     try {
         const games = data?.SiteKit?.Scorebar;
@@ -1056,7 +1055,7 @@ function parseHockeyTechScores(data, league, teamId) {
         // The feed can hand back a game weeks outside the window in the offseason;
         // past the two-week look-ahead it counts as nothing scheduled.
         const matches = teamGames.filter(g => !isStaleHockeyTechFinal(g))
-            .filter(g => !(classifyHockeyTechStatus(g).state === 'nextgame' && beyondLookahead(g.Date)));
+            .filter(g => !(classifyHockeyTechStatus(g).state === 'nextgame' && beyondLookahead(g.Date, league)));
         if (!matches.length) { log(league.toUpperCase() + ' API: only stale finals for team', teamId, '— falling through to next game'); return null; }
 
         let best = null, bestRank = -1, bestTime = null;
@@ -1169,7 +1168,7 @@ async function fetchEspnHockeyNextGame(league, teamId) {
         .filter(e => (e.competitions?.[0]?.status || e.status)?.type?.state === 'pre' && Date.parse(e.date) > now)
         .sort((a, b) => Date.parse(a.date) - Date.parse(b.date))[0];
     if (!next) { log(leagueLabel(league), 'no upcoming games for', teamId); return null; }
-    if (beyondLookahead(etDateOf(next.date))) { log(leagueLabel(league), 'next game for', teamId, 'is past two weeks — Offseason'); return null; }
+    if (beyondLookahead(etDateOf(next.date), league)) { log(leagueLabel(league), 'next game for', teamId, 'is past the look-ahead — Offseason'); return null; }
     const game = parseEspnHockeyEvent(next, league);
     return game ? { ...game, state: 'nextgame' } : null;
 }
@@ -1395,7 +1394,7 @@ const PRE_TEAM_FS = 16, PRE_AT_FS = 10, PRE_DAY_FS = 11.5, PRE_TIME_FS = 11.5, P
 const PRE_SPACING = 1.12, PRE_DAY_COLOR = '#BBBBBB', PRE_MAX_W = 66;
 const PRESEASON_COLOR = '#2ECC71';   // preseason day line (same green as Live MLB Scores' spring training line)
 
-// Offseason: nothing scheduled in the next two weeks (LOOKAHEAD_DAYS). The team (or
+// Offseason: nothing scheduled within the league's look-ahead (lookaheadDays). The team (or
 // league) over a gray "Offseason", in place of the old "No Game".
 function offseasonLines(name) {
     let fs = 18;
@@ -1765,8 +1764,8 @@ async function flashKey(context, color, lines, spacing, restColor = 'black') {
 //  • Each board can have its own custom key background color.
 //  • New keys start on the NHL.
 //  • "Today" rolls over at 2am, same as the team keys. On a day with no games
-//    the board shows the next game day's schedule (within two weeks), with the
-//    day on each key. Nothing in two weeks = offseason: the first key shows the
+//    the board shows the next game day's schedule (within the look-ahead), with the
+//    day on each key. Nothing in the look-ahead = offseason: the first key shows the
 //    league over "Offseason", the rest go blank.
 //  • More games than keys → the last key shows "+N more" (opens the league's
 //    scores page). Extra keys show "No Game".
@@ -1936,7 +1935,7 @@ async function fetchBoardDay(league, group = '') {
     return games;
 }
 
-// College: today's games, or (none today) the next game day's within two weeks.
+// College: today's games, or (none today) the next game day's within the look-ahead.
 // ESPN's scoreboard carries a season calendar of game days; future days are
 // cached like the other off-day lookups.
 async function fetchEspnHockeyBoardDay(league, group) {
@@ -1945,7 +1944,7 @@ async function fetchEspnHockeyBoardDay(league, group) {
     let events  = data?.events || [];
     if (!events.length) {
         const cal  = (data?.leagues?.[0]?.calendar || []).map(c => etDateOf(typeof c === 'string' ? c : (c && (c.startDate || c.value)) || ''));
-        const next = cal.filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && d > today && !beyondLookahead(d)).sort()[0];
+        const next = cal.filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && d > today && !beyondLookahead(d, league)).sort()[0];
         if (next) events = (await cachedJson(espnScoreboardUrl(league, next, group), NEXT_GAME_TTL_MS))?.events || [];
     }
     return events.map(e => parseEspnHockeyEvent(e, league)).filter(Boolean);   // a future day's keys show the day (pregameLines)
@@ -1962,7 +1961,7 @@ async function fetchNhlBoardDay() {
     let games = parseAll(data, false);
     // No games today: walk forward to the next game day (All-Star break,
     // holidays, the gap before the playoffs) — a week's worth of hops at most.
-    for (let hops = 0; !games.length && data?.nextDate && !beyondLookahead(data.nextDate) && hops < 7; hops++) {
+    for (let hops = 0; !games.length && data?.nextDate && !beyondLookahead(data.nextDate, 'nhl') && hops < 7; hops++) {
         data  = await cachedJson('https://api-web.nhle.com/v1/score/' + data.nextDate);
         games = parseAll(data, true);
     }
@@ -1978,9 +1977,9 @@ async function fetchHockeyTechBoardDay(league) {
     let rows = (data?.SiteKit?.Scorebar || []).filter(g => (g.Date || '').slice(0, 10) === today);
     let futureDay = false;
     if (!rows.length) {
-        // No games today: the next date on the schedule within two weeks (offseason past that).
+        // No games today: the next date on the schedule within the look-ahead (offseason past that).
         const ahead = await cachedJson(hockeyTechUrl(league, 0, 21), NEXT_GAME_TTL_MS);
-        const future = (ahead?.SiteKit?.Scorebar || []).filter(g => (g.Date || '').slice(0, 10) > today && !beyondLookahead(g.Date));
+        const future = (ahead?.SiteKit?.Scorebar || []).filter(g => (g.Date || '').slice(0, 10) > today && !beyondLookahead(g.Date, league));
         const next = future.map(g => g.Date.slice(0, 10)).sort()[0];
         rows = next ? future.filter(g => g.Date.slice(0, 10) === next) : [];
         futureDay = true;
@@ -2069,7 +2068,7 @@ async function refreshBoard() {
     }
 }
 
-// Offseason board (nothing in the next two weeks): the first key names the league over
+// Offseason board (nothing within the look-ahead): the first key names the league over
 // "Offseason", the rest go blank (a press still opens the league's scores page).
 function renderBoardOffseason(context, first, st, cfg) {
     if (flashing.has(context)) return;
